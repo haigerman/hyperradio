@@ -209,3 +209,17 @@ class SpeakerStoreTest {
         assertEquals(emptyList<Any>(), st.decode("kaputt"))
     }
 }
+
+class CellularFallbackTest {
+    private val fb = io.github.haigerman.hyperradio.playback.CellularFallback
+
+    @Test
+    fun fallsBackOnlyOnWifiWhenStalledOrFailing() {
+        assertTrue(fb.shouldFallBack(enabled = true, onWifi = true, alreadyRequested = false, stalledMs = 9_000, error = false))
+        assertTrue(fb.shouldFallBack(enabled = true, onWifi = true, alreadyRequested = false, stalledMs = 0, error = true))
+        assertFalse(fb.shouldFallBack(enabled = true, onWifi = true, alreadyRequested = false, stalledMs = 3_000, error = false)) // kurzes Puffern
+        assertFalse(fb.shouldFallBack(enabled = true, onWifi = false, alreadyRequested = false, stalledMs = 20_000, error = true)) // schon Mobilfunk
+        assertFalse(fb.shouldFallBack(enabled = false, onWifi = true, alreadyRequested = false, stalledMs = 20_000, error = true)) // abgeschaltet
+        assertFalse(fb.shouldFallBack(enabled = true, onWifi = true, alreadyRequested = true, stalledMs = 20_000, error = true)) // läuft schon
+    }
+}

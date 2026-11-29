@@ -708,6 +708,38 @@ private fun BottomPanel(
         Spacer(Modifier.height(12.dp))
         AutoPlayLine()
         SpeakerLine(onAddSpeaker, onRemoveSpeaker)
+        MobileFallbackLine()
+    }
+}
+
+/** Dritte Zeile: bei schwachem WLAN automatisch Mobilfunk verwenden. */
+@Composable
+private fun MobileFallbackLine() {
+    val enabled by RadioRepository.mobileFallback.collectAsStateWithLifecycle()
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 2.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .clickable { RadioRepository.setMobileFallback(!enabled) },
+    ) {
+        BasicText(
+            "Bei schwachem WLAN automatisch Mobilfunk verwenden",
+            maxLines = 1,
+            autoSize = TextAutoSize.StepBased(minFontSize = 9.sp, maxFontSize = 12.sp, stepSize = 0.5.sp),
+            style = TextStyle(color = TextSoft.copy(alpha = 0.8f)),
+            modifier = Modifier.weight(1f),
+        )
+        Spacer(Modifier.width(8.dp))
+        Box(Modifier.size(width = 40.dp, height = 24.dp), contentAlignment = Alignment.Center) {
+            Switch(
+                checked = enabled,
+                onCheckedChange = { RadioRepository.setMobileFallback(it) },
+                colors = SwitchDefaults.colors(checkedThumbColor = Night, checkedTrackColor = Sand),
+                modifier = Modifier.scale(0.65f),
+            )
+        }
     }
 }
 
@@ -847,7 +879,7 @@ private fun statusText(status: PlaybackStatus, station: Station?): String {
         PlayerPhase.IDLE -> if (station != null) "Tippe zum Starten" else "Tippe auf einen Sender"
         PlayerPhase.CONNECTING -> "Verbinde und fülle Puffer …"
         PlayerPhase.BUFFERING -> "Puffer wird aufgefüllt … $secs s"
-        PlayerPhase.PLAYING -> "Live · Puffer $secs s"
+        PlayerPhase.PLAYING -> if (status.viaCellular) "Live · Mobilfunk · Puffer $secs s" else "Live · Puffer $secs s"
         PlayerPhase.PAUSED -> "Pausiert"
         PlayerPhase.RECONNECTING -> "Verbindung unterbrochen – verbinde neu …"
         PlayerPhase.WAITING_FOR_NETWORK -> "Kein Netz – geht automatisch weiter"

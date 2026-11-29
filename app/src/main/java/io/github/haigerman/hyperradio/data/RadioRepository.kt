@@ -40,6 +40,8 @@ data class PlaybackStatus(
     val positionMs: Long = 0,
     val durationMs: Long = 0,
     val podcast: Boolean = false,
+    /** Läuft gerade über Mobilfunk, weil das WLAN zu schwach war */
+    val viaCellular: Boolean = false,
 )
 
 /** Ein gelöschter Sender – für "Rückgängig". */
@@ -65,6 +67,10 @@ object RadioRepository {
     /** Auto Play: beim Verbinden mit Android Auto den zuletzt gehörten Sender fortsetzen */
     private val _autoPlay = MutableStateFlow(false)
     val autoPlay: StateFlow<Boolean> = _autoPlay.asStateFlow()
+
+    /** Bei schwachem WLAN automatisch Mobilfunk verwenden */
+    private val _mobileFallback = MutableStateFlow(true)
+    val mobileFallback: StateFlow<Boolean> = _mobileFallback.asStateFlow()
 
     private val _status = MutableStateFlow(PlaybackStatus())
     val status: StateFlow<PlaybackStatus> = _status.asStateFlow()
@@ -92,6 +98,7 @@ object RadioRepository {
         hidden = p.getStringSet(KEY_HIDDEN, emptySet())!!.toSet()
         _collapsed.value = p.getStringSet(KEY_COLLAPSED, emptySet())!!.toSet()
         _autoPlay.value = p.getBoolean(KEY_AUTOPLAY, false)
+        _mobileFallback.value = p.getBoolean(KEY_MOBILE_FALLBACK, true)
         rebuild(decodeOrder(p.getString(KEY_ORDER, null)))
         _status.update { it.copy(stationId = lastStationId) }
     }
@@ -232,6 +239,11 @@ object RadioRepository {
         prefs?.edit()?.putBoolean(KEY_AUTOPLAY, enabled)?.apply()
     }
 
+    fun setMobileFallback(enabled: Boolean) {
+        _mobileFallback.value = enabled
+        prefs?.edit()?.putBoolean(KEY_MOBILE_FALLBACK, enabled)?.apply()
+    }
+
     fun publishStatus(status: PlaybackStatus) {
         _status.value = status
     }
@@ -269,6 +281,7 @@ object RadioRepository {
     private const val KEY_OVERRIDES = "station_categories"
     private const val KEY_HIDDEN = "hidden_presets"
     private const val KEY_AUTOPLAY = "auto_play"
+    private const val KEY_MOBILE_FALLBACK = "mobile_fallback"
     private const val KEY_KNOWN_CATEGORIES = "known_default_categories"
 
     /** Eingebaute Kategorien der ersten Version mit Kategorien */

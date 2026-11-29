@@ -101,6 +101,12 @@ zwischen http und https. Unten im Bildschirm zeigt ein Balken, wie viel gerade g
 
 Die Werte stehen in `playback/PlaybackService.kt` (`MIN_BUFFER_MS` …).
 
+**Schwaches WLAN → Mobilfunk:** Hängt ein Sender im WLAN länger als 8 Sekunden beim Puffern oder
+bricht die Verbindung ab, fordert HyperRadio zusätzlich das Mobilfunknetz an, leitet seine eigenen
+Verbindungen darüber (das übrige Handy bleibt im WLAN) und verbindet den Sender sofort neu. Unten
+steht dann „Live · Mobilfunk“. Nach dem Stopp bzw. einer Minute Pause geht es wieder übers WLAN.
+Abschaltbar über die Zeile „Bei schwachem WLAN automatisch Mobilfunk verwenden“ (Standard: an).
+
 ## Aufbau
 
 | Datei | Aufgabe |

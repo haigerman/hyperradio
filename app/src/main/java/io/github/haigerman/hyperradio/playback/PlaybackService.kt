@@ -115,10 +115,50 @@ class PlaybackService : MediaLibraryService() {
         // Länger pausiert: Verbindung freigeben. Beim Fortsetzen geht es dann wieder live weiter,
         // statt minutenlang zeitversetzt aus einem veralteten Puffer zu spielen.
         if (!player.playWhenReady && player.playbackState != Player.STATE_IDLE) player.stop()
+        // nach der Pause wieder übers WLAN
+        cellular?.deactivate()
+    }
+
+    // ------------------------------------------------------------------ schwaches WLAN → Mobilfunk
+
+    private var cellular: CellularFallback? = null
+    /** Seit wann (elapsedRealtime) der Player puffert, während er spielen soll; 0 = gerade nicht */
+    private var bufferingSince = 0L
+    private var lastCellularAttempt = -CELLULAR_RETRY_MS
+
+    /** Bei schwachem WLAN (Hänger beim Puffern oder Verbindungsfehler) auf Mobilfunk ausweichen. */
+    private fun maybeFallBackToCellular(error: Boolean) {
+        val fallback = cellular ?: return
+        val stalled = if (bufferingSince > 0) SystemClock.elapsedRealtime() - bufferingSince else 0L
+        val now = SystemClock.elapsedRealtime()
+        // ohne mobile Daten nicht jede Sekunde erneut anfragen
+        if (now - lastCellularAttempt < CELLULAR_RETRY_MS) return
+        if (CellularFallback.shouldFallBack(RadioRepository.mobileFallback.value, fallback.onWifi(), fallback.requested, stalled, error)) {
+            lastCellularAttempt = now
+            fallback.activate()
+        }
+    }
+
+    private fun onCellularSwitched(viaCellular: Boolean) {
+        // laufende Verbindung hängt noch am alten Netz → sofort über das neue neu verbinden
+        if (player.playWhenReady && player.currentMediaItem != null) restartStream()
+        publishStatus()
+    }
+
+    private fun restartStream() {
+        cancelReconnect()
+        failures = 0
+        gaveUp = false
+        waitingForNetwork = false
+        hadReadyForItem = false
+        bufferingSince = SystemClock.elapsedRealtime()
+        player.stop() // behält bei Podcasts die Position
+        if (isPodcast(player.currentMediaItem)) preparePodcast() else reconnect()
     }
 
     private val statusTicker = object : Runnable {
         override fun run() {
+            if (bufferingSince > 0) maybeFallBackToCellular(error = false)
             publishStatus()
             main.postDelayed(this, 1000)
         }
@@ -153,6 +193,7 @@ class PlaybackService : MediaLibraryService() {
         } catch (_: Exception) {
         }
         main.post(statusTicker)
+        connectivity?.let { cellular = CellularFallback(it, ::onCellularSwitched) }
         main.postDelayed(coverTicker, COVER_REFRESH_MS)
     }
 
@@ -160,6 +201,7 @@ class PlaybackService : MediaLibraryService() {
 
     override fun onDestroy() {
         main.removeCallbacksAndMessages(null)
+        cellular?.deactivate()
         try {
             connectivity?.unregisterNetworkCallback(networkCallback)
         } catch (_: Exception) {
@@ -242,6 +284,11 @@ class PlaybackService : MediaLibraryService() {
 
     private val playerListener = object : Player.Listener {
         override fun onPlaybackStateChanged(state: Int) {
+            bufferingSince = when {
+                state == Player.STATE_BUFFERING && player.playWhenReady -> bufferingSince.takeIf { it > 0 } ?: SystemClock.elapsedRealtime()
+                state == Player.STATE_IDLE && player.playWhenReady && player.currentMediaItem != null -> bufferingSince // Neuverbinden läuft
+                else -> 0L
+            }
             when (state) {
                 Player.STATE_BUFFERING -> if (gaveUp) {
                     // nach "nicht erreichbar" vom Nutzer neu gestartet
@@ -270,7 +317,11 @@ class PlaybackService : MediaLibraryService() {
         }
 
         override fun onPlayerError(error: PlaybackException) {
-            if (player.playWhenReady) scheduleReconnect(error)
+            if (player.playWhenReady) {
+                if (bufferingSince == 0L) bufferingSince = SystemClock.elapsedRealtime()
+                maybeFallBackToCellular(error = true)
+                scheduleReconnect(error)
+            }
             publishStatus()
         }
 
@@ -634,6 +685,7 @@ class PlaybackService : MediaLibraryService() {
                 positionMs = if (podcast) player.currentPosition.coerceAtLeast(0) else 0,
                 durationMs = if (podcast) player.duration.takeIf { it != C.TIME_UNSET }?.coerceAtLeast(0) ?: 0 else 0,
                 podcast = podcast,
+                viaCellular = cellular?.active == true && phase != PlayerPhase.IDLE,
             ),
         )
     }
@@ -1011,6 +1063,7 @@ class PlaybackService : MediaLibraryService() {
         private const val EPISODE_RECHECK_MS = 60_000L
         private const val MAX_MUTE_MS = 6_000L
         private const val SEEK_STEP_MS = 20_000L
+        private const val CELLULAR_RETRY_MS = 60_000L
         private const val ACTION_SEEK_BACK = "io.github.haigerman.hyperradio.SEEK_BACK_20"
         private const val ACTION_SEEK_FORWARD = "io.github.haigerman.hyperradio.SEEK_FORWARD_20"
         private const val RECENT_ID = "recent"
