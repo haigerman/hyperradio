@@ -670,7 +670,7 @@ private fun BottomPanel(
         modifier
             .fillMaxWidth()
             .background(Night.copy(alpha = 0.85f))
-            .padding(top = 14.dp, bottom = 16.dp, start = 24.dp, end = 24.dp),
+            .padding(top = 10.dp, bottom = 10.dp, start = 24.dp, end = 24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Text(
@@ -686,14 +686,14 @@ private fun BottomPanel(
             color = Mist,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(top = 2.dp),
+            modifier = Modifier.padding(top = 1.dp),
         )
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(2.dp))
         val active = status.phase != PlayerPhase.IDLE && status.phase != PlayerPhase.PAUSED &&
             status.phase != PlayerPhase.ERROR && status.phase != PlayerPhase.ENDED
         if (status.podcast) {
             // Podcasts: 20 s zurück / vor links und rechts neben dem Play-Knopf
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 SkipButton(R.drawable.ic_replay_20, "20 Sekunden zurück", onSeekBack)
                 PlayButton(playing = active, live = status.phase == PlayerPhase.PLAYING, onClick = onPlayPause)
                 SkipButton(R.drawable.ic_forward_20, "20 Sekunden vor", onSeekForward)
@@ -701,11 +701,11 @@ private fun BottomPanel(
         } else {
             PlayButton(playing = active, live = status.phase == PlayerPhase.PLAYING, onClick = onPlayPause)
         }
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(2.dp))
         BufferBar(status)
-        Spacer(Modifier.height(6.dp))
+        Spacer(Modifier.height(4.dp))
         Text(statusText(status, station), fontSize = 13.sp, color = statusColor(status.phase))
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(8.dp))
         AutoPlayLine()
         SpeakerLine(onAddSpeaker, onRemoveSpeaker)
         MobileFallbackLine()
@@ -814,14 +814,14 @@ private fun SpeakerLine(onAdd: () -> Unit, onRemove: (Speaker) -> Unit) {
 private fun SkipButton(icon: Int, description: String, onClick: () -> Unit) {
     Box(
         Modifier
-            .size(52.dp)
+            .size(44.dp)
             .clip(CircleShape)
             .background(Color.White.copy(alpha = 0.08f))
             .clickable(onClick = onClick)
             .semantics { contentDescription = description },
         contentAlignment = Alignment.Center,
     ) {
-        Icon(painterResource(icon), contentDescription = null, tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(28.dp))
+        Icon(painterResource(icon), contentDescription = null, tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(24.dp))
     }
 }
 
@@ -835,7 +835,7 @@ private fun AutoPlayLine() {
             .height(1.dp)
             .background(Color.White.copy(alpha = 0.15f)),
     )
-    Spacer(Modifier.height(8.dp))
+    Spacer(Modifier.height(6.dp))
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
@@ -932,7 +932,7 @@ internal fun PlayButton(playing: Boolean, live: Boolean, onClick: () -> Unit) {
     )
     Box(
         Modifier
-            .size(96.dp)
+            .size(68.dp)
             .clip(CircleShape)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
@@ -940,7 +940,7 @@ internal fun PlayButton(playing: Boolean, live: Boolean, onClick: () -> Unit) {
         Canvas(Modifier.fillMaxSize()) {
             val r = size.minDimension / 2
             if (live) {
-                drawCircle(Mist.copy(alpha = 0.28f * (1f - pulse)), radius = r * (0.70f + 0.30f * pulse), style = Stroke(width = 3.dp.toPx()))
+                drawCircle(Mist.copy(alpha = 0.28f * (1f - pulse)), radius = r * (0.70f + 0.30f * pulse), style = Stroke(width = 2.dp.toPx()))
                 val p2 = (pulse + 0.5f) % 1f
                 drawCircle(Mist.copy(alpha = 0.28f * (1f - p2)), radius = r * (0.70f + 0.30f * p2), style = Stroke(width = 3.dp.toPx()))
             } else if (playing) {
