@@ -201,6 +201,15 @@ class SpeakerStoreTest {
     }
 
     @Test
+    fun resumesOnHandoverOnlyIfRadioWasPlaying() {
+        val st = io.github.haigerman.hyperradio.data.SpeakerStore
+        assertTrue(st.shouldResumeOnHandover(otherConnected = true, msSincePlaying = 2_000))
+        assertFalse(st.shouldResumeOnHandover(otherConnected = false, msSincePlaying = 2_000))  // kein anderer Lautsprecher
+        assertFalse(st.shouldResumeOnHandover(otherConnected = true, msSincePlaying = 120_000)) // war schon pausiert
+        assertFalse(st.shouldResumeOnHandover(otherConnected = true, msSincePlaying = null))
+    }
+
+    @Test
     fun speakersRoundTrip() {
         val st = io.github.haigerman.hyperradio.data.SpeakerStore
         val list = listOf(io.github.haigerman.hyperradio.data.Speaker("AA:BB:CC:DD:EE:FF", "JBL Flip 6", 3))

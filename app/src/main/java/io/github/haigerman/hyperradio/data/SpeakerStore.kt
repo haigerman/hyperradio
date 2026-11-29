@@ -42,20 +42,33 @@ object SpeakerStore {
         save()
     }
 
-    /** Lautsprecher verbunden: true = letzten Sender starten. */
+    /**
+     * Lautsprecher verbunden: true = letzten Sender starten (wenn gerade nichts läuft). Der Start
+     * selbst wird erst mit [markStarted] vermerkt – sonst wäre ein Gerät, bei dem wegen laufender
+     * Wiedergabe gar nichts gestartet wurde, 30 s lang gesperrt.
+     */
     fun onConnected(address: String, now: Long = System.currentTimeMillis()): Boolean {
         val p = prefs ?: return false
         if (find(address) == null) return false
         val a = normalize(address)
+        p.edit().putLong(KEY_CONNECTED + a, now).apply()
         val lastOff = p.getLong(KEY_OFF + a, 0L).takeIf { it > 0 }
         val lastStart = p.getLong(KEY_START + a, 0L).takeIf { it > 0 }
-        val start = shouldStart(now, lastOff, lastStart)
-        if (start) p.edit().putLong(KEY_START + a, now).apply()
-        return start
+        return shouldStart(now, lastOff, lastStart)
     }
 
-    fun onDisconnected(address: String, now: Long = System.currentTimeMillis()) {
-        prefs?.edit()?.putLong(KEY_OFF + normalize(address), now)?.apply()
+    fun markStarted(address: String, now: Long = System.currentTimeMillis()) {
+        prefs?.edit()?.putLong(KEY_START + normalize(address), now)?.apply()
+    }
+
+    /** Lautsprecher getrennt. Gibt zurück, ob noch ein anderer verknüpfter Lautsprecher verbunden ist. */
+    fun onDisconnected(address: String, now: Long = System.currentTimeMillis()): Boolean {
+        val p = prefs ?: return false
+        val a = normalize(address)
+        p.edit().putLong(KEY_OFF + a, now).remove(KEY_CONNECTED + a).apply()
+        return _speakers.value.any { other ->
+            other.address != a && p.getLong(KEY_CONNECTED + other.address, 0L).let { it > 0 && now - it < CONNECTED_MAX_AGE_MS }
+        }
     }
 
     /** Starten, wenn der Lautsprecher mindestens 30 s getrennt war und nicht gerade erst gestartet wurde. */
@@ -64,6 +77,13 @@ object SpeakerStore {
         val notJustStarted = lastStart == null || now - lastStart >= REARM_MS
         return longEnough && notJustStarted
     }
+
+    /**
+     * Wechsel zwischen Lautsprechern: Fällt einer weg, während ein anderer verbunden ist, pausiert
+     * Android die Wiedergabe – lief kurz vorher Radio, auf dem verbliebenen Lautsprecher weiterspielen.
+     */
+    internal fun shouldResumeOnHandover(otherConnected: Boolean, msSincePlaying: Long?): Boolean =
+        otherConnected && msSincePlaying != null && msSincePlaying <= HANDOVER_WINDOW_MS
 
     internal fun normalize(address: String) = address.trim().uppercase()
 
@@ -92,4 +112,8 @@ object SpeakerStore {
     private const val KEY_LIST = "speakers"
     private const val KEY_OFF = "off_"
     private const val KEY_START = "start_"
+    private const val KEY_CONNECTED = "connected_"
+    /** Verbindungs-Vermerke älter als das gelten als veraltet (falls eine Trennung nicht gemeldet wurde) */
+    private const val CONNECTED_MAX_AGE_MS = 12 * 60 * 60_000L
+    private const val HANDOVER_WINDOW_MS = 15_000L
 }

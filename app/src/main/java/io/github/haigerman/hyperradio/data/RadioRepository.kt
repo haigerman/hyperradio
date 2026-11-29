@@ -244,7 +244,13 @@ object RadioRepository {
         prefs?.edit()?.putBoolean(KEY_MOBILE_FALLBACK, enabled)?.apply()
     }
 
+    /** Wann (elapsedRealtime) zuletzt Radio lief – für den Wechsel zwischen Bluetooth-Lautsprechern */
+    @Volatile
+    var lastPlayingAt = 0L
+        private set
+
     fun publishStatus(status: PlaybackStatus) {
+        if (status.phase == PlayerPhase.PLAYING || status.phase == PlayerPhase.BUFFERING) lastPlayingAt = android.os.SystemClock.elapsedRealtime()
         _status.value = status
     }
 
