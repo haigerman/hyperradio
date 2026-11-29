@@ -14,7 +14,6 @@ import android.os.SystemClock
 import androidx.annotation.RequiresApi
 import androidx.core.content.ContextCompat
 import androidx.media3.common.MediaItem
-import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import io.github.haigerman.hyperradio.data.RadioRepository
@@ -28,15 +27,23 @@ object SpeakerAutoPlay {
 
     private val main = Handler(Looper.getMainLooper())
 
-    fun onSpeakerConnected(context: Context, address: String) {
+    /**
+     * Verknüpfter Lautsprecher verbunden: letzten Sender spielen – immer dann, wenn gerade keine
+     * Musik läuft (pausiert, gestoppt, oder nach einem Abbruch hängengeblieben). [done] wird
+     * aufgerufen, sobald alles erledigt ist (für den Bluetooth-Empfänger, der so lange wach bleibt).
+     */
+    fun onSpeakerConnected(context: Context, address: String, done: () -> Unit = {}) {
         val app = context.applicationContext
         SpeakerStore.init(app)
         RadioRepository.init(app)
-        if (!SpeakerStore.onConnected(address)) return
+        if (!SpeakerStore.onConnected(address)) {
+            done()
+            return
+        }
         // kurz warten, bis die Audioverbindung zum Lautsprecher steht (sonst kurz aus dem Handy)
         main.postDelayed({
-            withController(app) { controller ->
-                if (!controller.playWhenReady) {
+            withController(app, done) { controller ->
+                if (!controller.isPlaying) {
                     startLastStation(controller)
                     SpeakerStore.markStarted(address)
                 }
@@ -44,26 +51,24 @@ object SpeakerAutoPlay {
         }, AUDIO_ROUTE_DELAY_MS)
     }
 
-    fun onSpeakerDisconnected(context: Context, address: String) {
+    fun onSpeakerDisconnected(context: Context, address: String, done: () -> Unit = {}) {
         val app = context.applicationContext
         SpeakerStore.init(app)
         RadioRepository.init(app)
-        if (SpeakerStore.find(address) == null) return
+        if (SpeakerStore.find(address) == null) {
+            done()
+            return
+        }
         val otherConnected = SpeakerStore.onDisconnected(address)
         val sincePlaying = RadioRepository.lastPlayingAt.takeIf { it > 0 }?.let { SystemClock.elapsedRealtime() - it }
-        if (!SpeakerStore.shouldResumeOnHandover(otherConnected, sincePlaying)) return
+        if (!SpeakerStore.shouldResumeOnHandover(otherConnected, sincePlaying)) {
+            done()
+            return
+        }
         // Wechsel auf einen anderen, schon verbundenen Lautsprecher: dort weiterspielen
         main.postDelayed({
-            withController(app) { controller ->
-                if (!controller.playWhenReady) {
-                    if (controller.currentMediaItem != null) {
-                        RadioRepository.armStartWatchdog()
-                        if (controller.playbackState == Player.STATE_IDLE || controller.playbackState == Player.STATE_ENDED) controller.prepare()
-                        controller.play()
-                    } else {
-                        startLastStation(controller)
-                    }
-                }
+            withController(app, done) { controller ->
+                if (!controller.isPlaying) startLastStation(controller)
             }
         }, AUDIO_ROUTE_DELAY_MS)
     }
@@ -77,13 +82,17 @@ object SpeakerAutoPlay {
         controller.play()
     }
 
-    /** Über die Mediensitzung steuern – genau wie ein Druck auf Play; Verbindung danach wieder lösen. */
-    private fun withController(app: Context, block: (MediaController) -> Unit) {
+    /**
+     * Über die Mediensitzung steuern – genau wie ein Druck auf Play. [done] kommt, sobald der Befehl
+     * abgesetzt ist (oder die Verbindung scheitert); die Verbindung wird danach wieder gelöst.
+     */
+    private fun withController(app: Context, done: () -> Unit, block: (MediaController) -> Unit) {
         val token = SessionToken(app, ComponentName(app, PlaybackService::class.java))
         val future = MediaController.Builder(app, token).buildAsync()
         future.addListener({
-            val controller = runCatching { future.get() }.getOrNull() ?: return@addListener
-            block(controller)
+            val controller = runCatching { future.get() }.getOrNull()
+            if (controller != null) runCatching { block(controller) }
+            done()
             main.postDelayed({ MediaController.releaseFuture(future) }, 10_000)
         }, ContextCompat.getMainExecutor(app))
     }
@@ -126,11 +135,24 @@ class SpeakerPresenceService : CompanionDeviceService() {
  * 30-Sekunden-Regel ab.
  */
 class SpeakerConnectionReceiver : BroadcastReceiver() {
-    override fun onReceive(context: Context, intent: Intent) {        @Suppress("DEPRECATION")
+    override fun onReceive(context: Context, intent: Intent) {
+        @Suppress("DEPRECATION")
         val device = intent.getParcelableExtra<BluetoothDevice>(BluetoothDevice.EXTRA_DEVICE) ?: return
-        when (intent.action) {
-            BluetoothDevice.ACTION_ACL_CONNECTED -> SpeakerAutoPlay.onSpeakerConnected(context, device.address)
-            BluetoothDevice.ACTION_ACL_DISCONNECTED -> SpeakerAutoPlay.onSpeakerDisconnected(context, device.address)
+        if (intent.action != BluetoothDevice.ACTION_ACL_CONNECTED && intent.action != BluetoothDevice.ACTION_ACL_DISCONNECTED) return
+        // Wach bleiben, bis der Start abgesetzt ist – sonst friert Android die App nach onReceive ein
+        // und der um 3 s verzögerte Start fände nie statt.
+        val pending = goAsync()
+        val finished = java.util.concurrent.atomic.AtomicBoolean(false)
+        val finish = { if (finished.compareAndSet(false, true)) pending.finish() }
+        Handler(Looper.getMainLooper()).postDelayed(finish, MAX_AWAKE_MS) // Android erlaubt ~10 s
+        if (intent.action == BluetoothDevice.ACTION_ACL_CONNECTED) {
+            SpeakerAutoPlay.onSpeakerConnected(context, device.address, finish)
+        } else {
+            SpeakerAutoPlay.onSpeakerDisconnected(context, device.address, finish)
         }
+    }
+
+    private companion object {
+        const val MAX_AWAKE_MS = 9_000L
     }
 }
