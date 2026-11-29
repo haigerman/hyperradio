@@ -139,6 +139,28 @@ class PlaybackService : MediaLibraryService() {
         }
     }
 
+    /**
+     * Automatischer Start (Bluetooth-Lautsprecher, Auto Play): spielt 5 s nach dem Startbefehl noch
+     * keine Musik und hängt das Handy im WLAN, sofort auf Mobilfunk umschalten – gleich ob der Player
+     * noch puffert oder die Stream-Adresse bzw. der Podcast-Feed noch geladen wird.
+     */
+    private fun checkStartWatchdog() {
+        val deadline = RadioRepository.startWatchdogAt
+        if (deadline == 0L) return
+        if (player.isPlaying) {
+            RadioRepository.startWatchdogAt = 0L
+            return
+        }
+        val now = SystemClock.elapsedRealtime()
+        if (now < deadline) return
+        RadioRepository.startWatchdogAt = 0L
+        val fallback = cellular ?: return
+        if (CellularFallback.shouldFallBack(RadioRepository.mobileFallback.value, fallback.onWifi(), fallback.requested, stalledMs = 0, error = true)) {
+            lastCellularAttempt = now
+            fallback.activate()
+        }
+    }
+
     private fun onCellularSwitched(viaCellular: Boolean) {
         // laufende Verbindung hängt noch am alten Netz → sofort über das neue neu verbinden
         if (player.playWhenReady && player.currentMediaItem != null) restartStream()
@@ -158,6 +180,7 @@ class PlaybackService : MediaLibraryService() {
 
     private val statusTicker = object : Runnable {
         override fun run() {
+            checkStartWatchdog()
             if (bufferingSince > 0) maybeFallBackToCellular(error = false)
             publishStatus()
             main.postDelayed(this, 1000)
@@ -866,6 +889,7 @@ class PlaybackService : MediaLibraryService() {
             if (player.playWhenReady) return@addListener
             player.setMediaItems(items.mediaItems, items.startIndex, items.startPositionMs)
             player.prepare()
+            RadioRepository.armStartWatchdog()
             player.play()
         }, ContextCompatExecutor(main))
     }

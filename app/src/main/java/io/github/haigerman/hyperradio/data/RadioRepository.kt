@@ -249,6 +249,20 @@ object RadioRepository {
     var lastPlayingAt = 0L
         private set
 
+    /**
+     * Start-Wächter für automatische Starts (Bluetooth-Lautsprecher, Auto Play): Läuft bis zu
+     * diesem Zeitpunkt (elapsedRealtime) noch keine Musik, wird im WLAN sofort auf Mobilfunk
+     * umgeschaltet. 0 = kein Wächter aktiv.
+     */
+    @Volatile
+    var startWatchdogAt = 0L
+
+    fun armStartWatchdog() {
+        startWatchdogAt = android.os.SystemClock.elapsedRealtime() + START_WATCHDOG_MS
+    }
+
+    const val START_WATCHDOG_MS = 5_000L
+
     fun publishStatus(status: PlaybackStatus) {
         if (status.phase == PlayerPhase.PLAYING || status.phase == PlayerPhase.BUFFERING) lastPlayingAt = android.os.SystemClock.elapsedRealtime()
         _status.value = status

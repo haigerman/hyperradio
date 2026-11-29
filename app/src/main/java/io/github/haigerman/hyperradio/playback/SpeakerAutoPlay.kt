@@ -57,6 +57,7 @@ object SpeakerAutoPlay {
             withController(app) { controller ->
                 if (!controller.playWhenReady) {
                     if (controller.currentMediaItem != null) {
+                        RadioRepository.armStartWatchdog()
                         if (controller.playbackState == Player.STATE_IDLE || controller.playbackState == Player.STATE_ENDED) controller.prepare()
                         controller.play()
                     } else {
@@ -69,6 +70,8 @@ object SpeakerAutoPlay {
 
     private fun startLastStation(controller: MediaController) {
         val stationId = RadioRepository.lastStationId ?: RadioRepository.stations.value.firstOrNull()?.id ?: return
+        // spielt in 5 s noch nichts, bei schwachem WLAN sofort auf Mobilfunk
+        RadioRepository.armStartWatchdog()
         controller.setMediaItems(listOf(MediaItem.Builder().setMediaId(stationId).build()))
         controller.prepare()
         controller.play()

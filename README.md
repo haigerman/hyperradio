@@ -105,6 +105,8 @@ Die Werte stehen in `playback/PlaybackService.kt` (`MIN_BUFFER_MS` …).
 bricht die Verbindung ab, fordert HyperRadio zusätzlich das Mobilfunknetz an, leitet seine eigenen
 Verbindungen darüber (das übrige Handy bleibt im WLAN) und verbindet den Sender sofort neu. Unten
 steht dann „Live · Mobilfunk“. Nach dem Stopp bzw. einer Minute Pause geht es wieder übers WLAN.
+Bei automatischen Starts (Bluetooth-Lautsprecher, Auto Play) gilt eine schärfere Regel: Spielt
+5 Sekunden nach dem Startbefehl noch keine Musik, wird im WLAN sofort auf Mobilfunk umgeschaltet.
 Abschaltbar über die Zeile „Bei schwachem WLAN automatisch Mobilfunk verwenden“ (Standard: an).
 
 ## Aufbau
