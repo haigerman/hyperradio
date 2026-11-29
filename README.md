@@ -55,6 +55,9 @@ HyperRadio nach etwa 3 Sekunden (sobald die Audioverbindung steht) den zuletzt g
 wenn gerade nichts läuft und das Gerät mindestens 30 Sekunden getrennt war. Erkannt wird die
 Verbindung über Androids Bluetooth-Meldung und (ab Android 12) zusätzlich über die
 Geräte-Verknüpfung. Über ✎ lassen sich Geräte wieder entfernen.
+Damit der Start auch klappt, wenn HyperRadio vorher länger aus war, muss die App vom Akku-Sparen
+ausgenommen sein (Android verbietet sonst den Start einer Wiedergabe aus dem Hintergrund). HyperRadio
+fragt das beim Hinzufügen eines Lautsprechers ab; in der Liste (✎) steht, ob es erlaubt ist.
 
 **Kategorien verwalten:** „＋ Kategorie“ am Listenende legt eine neue an (Name + Symbol).
 Über ⋮ an der Überschrift: umbenennen/Symbol ändern, nach oben/unten schieben, löschen – die

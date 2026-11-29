@@ -88,6 +88,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.res.painterResource
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.haigerman.hyperradio.R
 import io.github.haigerman.hyperradio.data.Category
@@ -107,6 +108,8 @@ fun RadioScreen(
     onSeekForward: () -> Unit = {},
     onAddSpeaker: () -> Unit = {},
     onRemoveSpeaker: (Speaker) -> Unit = {},
+    backgroundStartAllowed: () -> Boolean = { true },
+    onAllowBackgroundStart: () -> Unit = {},
 ) {
     val stations by RadioRepository.stations.collectAsStateWithLifecycle()
     val categories by RadioRepository.categories.collectAsStateWithLifecycle()
@@ -220,7 +223,7 @@ fun RadioScreen(
                     )
                 }
             }
-            BottomPanel(stations, status, onPlayPause, onSeekBack, onSeekForward, onAddSpeaker, onRemoveSpeaker, Modifier.navigationBarsPadding())
+            BottomPanel(stations, status, onPlayPause, onSeekBack, onSeekForward, onAddSpeaker, onRemoveSpeaker, backgroundStartAllowed, onAllowBackgroundStart, Modifier.navigationBarsPadding())
         }
     }
 
@@ -663,6 +666,8 @@ private fun BottomPanel(
     onSeekForward: () -> Unit,
     onAddSpeaker: () -> Unit,
     onRemoveSpeaker: (Speaker) -> Unit,
+    backgroundStartAllowed: () -> Boolean,
+    onAllowBackgroundStart: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val station = stations.firstOrNull { it.id == status.stationId }
@@ -707,7 +712,7 @@ private fun BottomPanel(
         Text(statusText(status, station), fontSize = 13.sp, color = statusColor(status.phase))
         Spacer(Modifier.height(8.dp))
         AutoPlayLine()
-        SpeakerLine(onAddSpeaker, onRemoveSpeaker)
+        SpeakerLine(onAddSpeaker, onRemoveSpeaker, backgroundStartAllowed, onAllowBackgroundStart)
         MobileFallbackLine()
     }
 }
@@ -745,9 +750,20 @@ private fun MobileFallbackLine() {
 
 /** Zweite Zeile unter Auto Play: Bluetooth-Lautsprecher, bei deren Verbindung der letzte Sender startet. */
 @Composable
-private fun SpeakerLine(onAdd: () -> Unit, onRemove: (Speaker) -> Unit) {
+private fun SpeakerLine(
+    onAdd: () -> Unit,
+    onRemove: (Speaker) -> Unit,
+    backgroundStartAllowed: () -> Boolean,
+    onAllowBackgroundStart: () -> Unit,
+) {
     val speakers by SpeakerStore.speakers.collectAsStateWithLifecycle()
     var open by rememberSaveable { mutableStateOf(false) }
+    // nach Rückkehr aus Androids Einstellungen neu prüfen
+    var bgAllowed by remember { mutableStateOf(backgroundStartAllowed()) }
+    LifecycleResumeEffect(Unit) {
+        bgAllowed = backgroundStartAllowed()
+        onPauseOrDispose { }
+    }
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
@@ -786,6 +802,18 @@ private fun SpeakerLine(onAdd: () -> Unit, onRemove: (Speaker) -> Unit) {
                         fontSize = 13.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    if (speakers.isNotEmpty()) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                if (bgAllowed) "✓ Start im Hintergrund erlaubt"
+                                else "⚠ Start im Hintergrund nicht erlaubt – nach längerer Pause startet das Radio dann nicht",
+                                fontSize = 13.sp,
+                                color = if (bgAllowed) Mist else Coral,
+                                modifier = Modifier.weight(1f),
+                            )
+                            if (!bgAllowed) TextButton(onClick = onAllowBackgroundStart) { Text("Erlauben", color = Sand) }
+                        }
+                    }
                     speakers.forEach { sp ->
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text("🔊", fontSize = 18.sp)

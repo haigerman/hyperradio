@@ -18,6 +18,10 @@ import android.content.ComponentName
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import android.os.PowerManager
+import android.provider.Settings
+import android.content.Intent
+import android.net.Uri
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -55,6 +59,8 @@ class MainActivity : ComponentActivity() {
         SpeakerStore.init(this)
         // Anmeldedaten des entfernten Spotify-Mix vom Gerät löschen
         deleteSharedPreferences("spotify")
+        // Lautsprecher eingerichtet, aber Start aus dem Hintergrund nicht erlaubt → einmal nachfragen
+        if (savedInstanceState == null && SpeakerStore.speakers.value.isNotEmpty()) requestBackgroundStart()
         enableEdgeToEdge()
         setContent {
             HyperRadioTheme {
@@ -65,6 +71,8 @@ class MainActivity : ComponentActivity() {
                     onSeekForward = { withController { it.seekForward() } },
                     onAddSpeaker = ::addSpeaker,
                     onRemoveSpeaker = ::removeSpeaker,
+                    backgroundStartAllowed = ::backgroundStartAllowed,
+                    onAllowBackgroundStart = ::requestBackgroundStart,
                 )
                 pairedChoice?.let { devices ->
                     PairedDevicePicker(
@@ -138,11 +146,31 @@ class MainActivity : ComponentActivity() {
         associate(device.address)
     }
 
+    /**
+     * Darf HyperRadio aus dem Hintergrund starten? Android erlaubt das Apps, die vom Akku-Sparen
+     * ausgenommen sind. Ohne das wird ein Start per Bluetooth abgewürgt, wenn HyperRadio vorher
+     * länger aus war (die App muss dann aus dem Hintergrund neu starten).
+     */
+    private fun backgroundStartAllowed(): Boolean =
+        getSystemService(PowerManager::class.java)?.isIgnoringBatteryOptimizations(packageName) == true
+
+    @SuppressLint("BatteryLife") // genau dafür gedacht: Wiedergabe per Bluetooth aus dem Hintergrund
+    private fun requestBackgroundStart() {
+        if (backgroundStartAllowed()) return
+        try {
+            startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName")))
+        } catch (_: Exception) {
+            runCatching { startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) }
+        }
+    }
+
     /** Ergebnis von Androids Rückfrage „HyperRadio mit … verknüpfen?“ */
     private val associationLauncher =
         registerForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { result ->
             val address = pendingAssociation
             pendingAssociation = null
+            // danach: Start aus dem Hintergrund erlauben lassen
+            requestBackgroundStart()
             if (result.resultCode != RESULT_OK) return@registerForActivityResult
             if (Build.VERSION.SDK_INT >= 33) {
                 result.data?.getParcelableExtra(CompanionDeviceManager.EXTRA_ASSOCIATION, AssociationInfo::class.java)?.let(::onAssociated)
@@ -177,11 +205,12 @@ class MainActivity : ComponentActivity() {
      * Verbinden zu wecken und die Wiedergabe auch aus dem Hintergrund zu starten.
      */
     private fun associate(address: String) {
-        val cdm = companionDevices ?: return
+        val cdm = companionDevices ?: return requestBackgroundStart()
         if (Build.VERSION.SDK_INT >= 33 &&
             cdm.myAssociations.any { it.deviceMacAddress?.toString().equals(address, ignoreCase = true) }
         ) {
             observePresence(address)
+            requestBackgroundStart()
             return
         }
         val request = AssociationRequest.Builder()
@@ -197,19 +226,30 @@ class MainActivity : ComponentActivity() {
                 cdm.associate(request, mainExecutor, object : CompanionDeviceManager.Callback() {
                     override fun onAssociationPending(intentSender: IntentSender) = launch(intentSender)
                     override fun onAssociationCreated(associationInfo: AssociationInfo) = onAssociated(associationInfo)
-                    override fun onFailure(error: CharSequence?) {}
+                    override fun onFailure(error: CharSequence?) = associationFailed(error)
                 })
             } else {
                 @Suppress("DEPRECATION")
                 cdm.associate(request, object : CompanionDeviceManager.Callback() {
                     @Deprecated("Ab Android 13 ersetzt")
                     override fun onDeviceFound(intentSender: IntentSender) = launch(intentSender)
-                    override fun onFailure(error: CharSequence?) {}
+                    override fun onFailure(error: CharSequence?) = associationFailed(error)
                 }, null)
             }
-        } catch (_: Exception) {
+        } catch (e: Exception) {
             // ohne Verknüpfung greift weiterhin die Bluetooth-Verbindungsmeldung
+            associationFailed(e.message)
         }
+    }
+
+    private fun associationFailed(error: CharSequence?) {
+        Toast.makeText(
+            this,
+            "Android konnte den Lautsprecher nicht verknüpfen" + (error?.let { " ($it)" } ?: "") +
+                " – der Start per Bluetooth klappt trotzdem, wenn HyperRadio im Hintergrund laufen darf",
+            Toast.LENGTH_LONG,
+        ).show()
+        requestBackgroundStart()
     }
 
     private fun removeSpeaker(speaker: Speaker) {
