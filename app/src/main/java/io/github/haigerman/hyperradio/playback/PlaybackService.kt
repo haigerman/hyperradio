@@ -1,6 +1,13 @@
 package io.github.haigerman.hyperradio.playback
 
 import android.app.PendingIntent
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.content.pm.ServiceInfo
+import android.os.Build
+import androidx.core.app.NotificationCompat
+import androidx.core.app.ServiceCompat
+import io.github.haigerman.hyperradio.data.SpeakerStore
 import android.content.Context
 import android.content.Intent
 import android.net.ConnectivityManager
@@ -222,6 +229,86 @@ class PlaybackService : MediaLibraryService() {
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? = session
 
+    // ------------------------------------------------------------------ Start per Bluetooth-Lautsprecher
+
+    /**
+     * Start durch einen Bluetooth-Lautsprecher: Der Dienst meldet sich SOFORT als laufende Wiedergabe
+     * an (kurze Benachrichtigung „Starte …“). Sonst friert Android eine eben erst geweckte App ein,
+     * bevor der Stream läuft – nach längerer Pause blieb das Radio deshalb stumm, beim zweiten
+     * Versuch (App noch wach) klappte es. Danach wie bei Android Auto direkt hier starten.
+     */
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_SPEAKER_START) {
+            enterStartForeground()
+            val address = intent.getStringExtra(EXTRA_SPEAKER_ADDRESS)
+            // kurz warten, bis die Audioverbindung zum Lautsprecher steht (sonst kurz aus dem Handy)
+            main.postDelayed({ speakerStart(address) }, SPEAKER_AUDIO_DELAY_MS)
+            return START_NOT_STICKY
+        }
+        return super.onStartCommand(intent, flags, startId)
+    }
+
+    private var startForegroundActive = false
+    private val leaveStartForegroundRunnable = Runnable { leaveStartForeground() }
+
+    private fun enterStartForeground() {
+        val nm = getSystemService(NotificationManager::class.java)
+        if (Build.VERSION.SDK_INT >= 26 && nm.getNotificationChannel(START_CHANNEL_ID) == null) {
+            nm.createNotificationChannel(NotificationChannel(START_CHANNEL_ID, "Start per Bluetooth", NotificationManager.IMPORTANCE_LOW))
+        }
+        val station = RadioRepository.find(RadioRepository.lastStationId)
+        val notification = NotificationCompat.Builder(this, START_CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_stat_radio)
+            .setContentTitle(station?.let { "Starte ${it.name} …" } ?: "Starte Radio …")
+            .setContentText("Bluetooth-Lautsprecher verbunden")
+            .setOngoing(true)
+            .setSilent(true)
+            .build()
+        try {
+            ServiceCompat.startForeground(this, START_NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
+            startForegroundActive = true
+            // spätestens dann die Startmeldung wieder entfernen (z. B. wenn gar nichts startet)
+            main.postDelayed(leaveStartForegroundRunnable, START_FOREGROUND_MAX_MS)
+        } catch (_: Exception) {
+            // Android erlaubt es nicht (sollte mit Akku-Ausnahme bzw. Verknüpfung gehen) – trotzdem versuchen
+        }
+    }
+
+    /** Startmeldung entfernen – sobald Musik läuft, hat die normale Wiedergabe-Benachrichtigung übernommen. */
+    private fun leaveStartForeground() {
+        if (!startForegroundActive) return
+        startForegroundActive = false
+        main.removeCallbacks(leaveStartForegroundRunnable)
+        if (!player.playWhenReady) ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+        getSystemService(NotificationManager::class.java).cancel(START_NOTIFICATION_ID)
+    }
+
+    private fun speakerStart(address: String?) {
+        if (player.isPlaying) {
+            leaveStartForeground()
+            return
+        }
+        address?.let { SpeakerStore.markStarted(it) }
+        val id = RadioRepository.lastStationId ?: RadioRepository.stations.value.firstOrNull()?.id
+        if (id == null) {
+            leaveStartForeground()
+            return
+        }
+        RadioRepository.armStartWatchdog() // spielt in 5 s nichts: bei schwachem WLAN sofort Mobilfunk
+        val future = playlistStartingAt(id)
+        future.addListener({
+            val items = try {
+                future.get()
+            } catch (_: Exception) {
+                leaveStartForeground()
+                return@addListener
+            }
+            player.setMediaItems(items.mediaItems, items.startIndex, items.startPositionMs)
+            player.prepare()
+            player.play()
+        }, ContextCompatExecutor(main))
+    }
+
     override fun onDestroy() {
         main.removeCallbacksAndMessages(null)
         cellular?.deactivate()
@@ -306,6 +393,14 @@ class PlaybackService : MediaLibraryService() {
     }
 
     private val playerListener = object : Player.Listener {
+        override fun onIsPlayingChanged(isPlaying: Boolean) {
+            // Musik läuft → die normale Wiedergabe-Benachrichtigung hat übernommen
+            if (isPlaying && startForegroundActive) {
+                main.removeCallbacks(leaveStartForegroundRunnable)
+                main.postDelayed(leaveStartForegroundRunnable, 2_000)
+            }
+        }
+
         override fun onPlaybackStateChanged(state: Int) {
             bufferingSince = when {
                 state == Player.STATE_BUFFERING && player.playWhenReady -> bufferingSince.takeIf { it > 0 } ?: SystemClock.elapsedRealtime()
@@ -1087,6 +1182,13 @@ class PlaybackService : MediaLibraryService() {
         private const val EPISODE_RECHECK_MS = 60_000L
         private const val MAX_MUTE_MS = 6_000L
         private const val SEEK_STEP_MS = 20_000L
+
+        const val ACTION_SPEAKER_START = "io.github.haigerman.hyperradio.SPEAKER_START"
+        const val EXTRA_SPEAKER_ADDRESS = "address"
+        private const val START_CHANNEL_ID = "speaker_start"
+        private const val START_NOTIFICATION_ID = 4711
+        private const val SPEAKER_AUDIO_DELAY_MS = 3_000L
+        private const val START_FOREGROUND_MAX_MS = 45_000L
         private const val CELLULAR_RETRY_MS = 60_000L
         private const val ACTION_SEEK_BACK = "io.github.haigerman.hyperradio.SEEK_BACK_20"
         private const val ACTION_SEEK_FORWARD = "io.github.haigerman.hyperradio.SEEK_FORWARD_20"

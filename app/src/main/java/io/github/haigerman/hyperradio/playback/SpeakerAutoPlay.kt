@@ -40,7 +40,24 @@ object SpeakerAutoPlay {
             done()
             return
         }
-        // kurz warten, bis die Audioverbindung zum Lautsprecher steht (sonst kurz aus dem Handy)
+        // Abspieldienst sofort als Vordergrund-Wiedergabe starten – sonst friert Android die frisch
+        // geweckte App ein, bevor der Stream läuft (nach längerer Pause blieb es stumm).
+        val started = try {
+            ContextCompat.startForegroundService(
+                app,
+                Intent(app, PlaybackService::class.java)
+                    .setAction(PlaybackService.ACTION_SPEAKER_START)
+                    .putExtra(PlaybackService.EXTRA_SPEAKER_ADDRESS, address),
+            )
+            true
+        } catch (_: Exception) {
+            false
+        }
+        if (started) {
+            done()
+            return
+        }
+        // Fallback: über die Mediensitzung (kurz warten, bis die Audioverbindung steht)
         main.postDelayed({
             withController(app, done) { controller ->
                 if (!controller.isPlaying) {
