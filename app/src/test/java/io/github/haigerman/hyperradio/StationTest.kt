@@ -84,7 +84,7 @@ class StationOrderTest {
     @Test
     fun categoriesAsRequested() {
         val byCat = Presets.all.groupBy({ it.categoryId }, { it.id })
-        assertEquals(listOf("kexp", "bob-live", "bob-grunge", "virgin"), byCat[Category.ROCK_ID])
+        assertEquals(listOf("kexp", "bob-live", "bob-grunge", "virgin", "1fm-blues"), byCat[Category.ROCK_ID])
         assertEquals(listOf("smooth-jazz", "lofi-hiphop"), byCat[Category.WORK_ID])
         assertEquals(listOf("bayern1"), byCat[Category.OTHER_ID])
         assertEquals(listOf("rp-main", "rp-mellow", "rp-rock"), byCat[Category.PARADISE_ID])
@@ -137,7 +137,7 @@ class StationEditingTest {
 
         // in andere Kategorie verschieben → dort ans Ende
         r.setStationCategory("bayern1", Category.ROCK_ID)
-        assertEquals(listOf("kexp", "bob-live", "bob-grunge", "virgin", "bayern1"), ids(Category.ROCK_ID))
+        assertEquals(listOf("kexp", "bob-live", "bob-grunge", "virgin", "1fm-blues", "bayern1"), ids(Category.ROCK_ID))
 
         // neue Kategorie kommt vor "Übrige", Sender hinein, Kategorie löschen → Sender nach "Übrige"
         val sport = r.addCategory(" Sport ", "🏃")
