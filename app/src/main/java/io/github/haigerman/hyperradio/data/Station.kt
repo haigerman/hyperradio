@@ -124,6 +124,18 @@ object Presets {
             ),
         ),
         Station(
+            id = "starfm-bluesrock",
+            categoryId = Category.ROCK_ID,
+            name = "STAR FM Blues Rock",
+            subtitle = "STAR FM · Blues Rock",
+            emoji = "⭐",
+            urls = listOf(
+                "https://stream.starfm.de/blues/mp3-192/",
+                "https://stream.starfm.de/blues/mp3-128/",
+                "https://stream.starfm.de/blues/aac-64/",
+            ),
+        ),
+        Station(
             id = "smooth-jazz",
             categoryId = Category.WORK_ID,
             name = "smoothjazz.com",
