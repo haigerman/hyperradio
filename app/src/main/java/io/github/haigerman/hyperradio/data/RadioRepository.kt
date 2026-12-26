@@ -353,7 +353,14 @@ object RadioRepository {
         unknown.filterNot { it.custom }.forEach { s ->
             val i = stations.indexOf(s)
             val lastPreset = stations.drop(i + 1).none { !it.custom && it.id in pos }
-            result.add(if (lastPreset) result.size else i.coerceAtMost(result.size), s)
+            // direkt hinter den vorigen eingebauten Sender derselben Kategorie (falls vorhanden)
+            val before = stations.take(i).lastOrNull { !it.custom && it.categoryId == s.categoryId && it in result }
+            val at = when {
+                lastPreset -> result.size
+                before != null -> result.indexOf(before) + 1
+                else -> i.coerceAtMost(result.size)
+            }
+            result.add(at, s)
         }
         result += unknown.filter { it.custom }
         return result
