@@ -112,6 +112,18 @@ object Presets {
             ),
         ),
         Station(
+            id = "1fm-blues",
+            categoryId = Category.ROCK_ID,
+            name = "1.FM Blues Radio",
+            subtitle = "1.FM · Blues",
+            emoji = "🎷",
+            urls = listOf(
+                "https://strm112.1.fm/blues_mobile_mp3",
+                "https://strm112.1.fm/blues_128",
+                "http://strm112.1.fm/blues_mobile_mp3",
+            ),
+        ),
+        Station(
             id = "smooth-jazz",
             categoryId = Category.WORK_ID,
             name = "smoothjazz.com",
